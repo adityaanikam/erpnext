@@ -1,0 +1,63 @@
+name: appointment-test
+on:
+  push:
+    branches: [ci-test-69596]
+permissions:
+  contents: read
+  packages: read
+env:
+  TZ: 'Asia/Kolkata'
+  DEBIAN_FRONTEND: noninteractive
+  NODE_ENV: "production"
+  HOME: /home/ci
+  ERPNEXT_CI_USER: ci
+  PIP_CACHE_DIR: /home/ci/.cache/pip
+  npm_config_cache: /home/ci/.cache/npm
+  YARN_CACHE_FOLDER: /home/ci/.cache/yarn
+  UV_CACHE_DIR: /home/ci/.cache/uv
+  UV_LINK_MODE: copy
+  CI_DB_DATADIR: /home/ci/db-ram/data
+  CI_SKIP_ERPNEXT_ASSETS: "1"
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    container:
+      image: ghcr.io/frappe/erpnext-ci-mariadb:py3.14-node24-mariadb11.8
+      options: --user root
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 5
+      - name: Add to hosts
+        run: echo "127.0.0.1 test_site" >> /etc/hosts
+      - name: Start DB
+        run: |
+          mkdir -p /home/ci
+          bash ${GITHUB_WORKSPACE}/.github/helper/start-db.sh
+        env:
+          SKIP_SYSTEM_SETUP: "1"
+      - name: Install
+        run: bash ${GITHUB_WORKSPACE}/.github/helper/install.sh
+        env:
+          DB: mariadb
+          TYPE: server
+          FRAPPE_BRANCH: develop
+          DB_HOST: 127.0.0.1
+          DB_USER_HOST: '%'
+          SKIP_SYSTEM_SETUP: "1"
+          SKIP_WKHTMLTOX_SETUP: "1"
+      - name: Test with the fix
+        run: |
+          su -m ci -s /bin/bash -c 'cd ~/frappe-bench && bench --site test_site run-tests --lightmode --module erpnext.tests.bootstrap_test_data && bench --site test_site run-tests --module erpnext.crm.doctype.appointment.test_appointment'
+      - name: Same tests on the old appointment.py
+        if: always()
+        run: |
+          git config --global --add safe.directory ${GITHUB_WORKSPACE}
+          git -C ${GITHUB_WORKSPACE} show e16a790879799e7abc7be3c71abc0ef91d4fc2ff:erpnext/crm/doctype/appointment/appointment.py > /tmp/old.py
+          cp /tmp/old.py /home/ci/frappe-bench/apps/erpnext/erpnext/crm/doctype/appointment/appointment.py
+          chmod 644 /home/ci/frappe-bench/apps/erpnext/erpnext/crm/doctype/appointment/appointment.py
+          su -m ci -s /bin/bash -c 'cd ~/frappe-bench && bench --site test_site run-tests --module erpnext.crm.doctype.appointment.test_appointment'
