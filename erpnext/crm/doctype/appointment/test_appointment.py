@@ -681,6 +681,23 @@ class TestAppointment(ERPNextTestSuite):
 		execute()
 		self.assertTrue(frappe.has_permission("Appointment", doc=appointment.name, user=agent_email))
 
+	def test_desk_save_of_existing_appointment(self):
+		self._configure_booking_settings()
+		appointment = create_test_appointment(
+			customer_email="desk_save@example.com", scheduled_time=slot_on(2, 11)
+		)
+		assignees = get_assignees(appointment.name)
+		self.assertTrue(assignees)
+
+		# the Desk form payload does not carry `_assign`
+		payload = frappe.get_doc("Appointment", appointment.name).as_dict()
+		payload.pop("_assign", None)
+		doc = frappe.get_doc(payload)
+		doc.scheduled_time = slot_on(2, 14)
+		doc.save()
+
+		self.assertEqual(get_assignees(appointment.name), assignees)
+
 	def test_busy_agent_is_not_assigned_again(self):
 		from frappe.desk.form.assign_to import add as add_assignment
 		from frappe.desk.form.assign_to import clear as clear_assignments
